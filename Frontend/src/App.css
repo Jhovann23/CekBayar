@@ -1,0 +1,32 @@
+.page-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.page-header-btn {
+  padding: 9px 16px;
+  font-size: 14px;
+}
+
+.sidebar-divider {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.sidebar-switch-btn {
+  width: 100%;
+}
+
+/* Hilangkan garis fokus hitam bawaan browser pada kartu antrean */
+.queue-item:focus {
+  outline: none;
+}
+
+.queue-item:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
