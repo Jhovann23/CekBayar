@@ -1,444 +1,365 @@
 import { useState } from 'react';
-import {
-  INITIAL_ORDERS,
-  AGENT_TRACES,
-  INITIAL_MUTATIONS,
-  INITIAL_SETTINGS,
-  formatRupiah,
-} from './data/mockData';
+import { INITIAL_ORDERS, INITIAL_SETTINGS, formatRupiah } from './data/mockData';
+import Sidebar from './components/Sidebar';
+import OrdersPage from './components/OrdersPage';
 import ApprovalQueue from './components/ApprovalQueue';
 import AgentTrace from './components/AgentTrace';
-import BuyerPayment from './components/BuyerPayment';
 import BankMutations from './components/BankMutations';
-import SettingsPage from './components/SettingsPage';
 import CreateOrderModal from './components/CreateOrderModal';
-import './App.css';
+import BuyerPayment from './components/BuyerPayment';
+import AssistantPage from './components/AssistantPage';
+import EvaluationPage from './components/EvaluationPage';
+import SettingsPage from './components/SettingsPage';
 
-const MENU_ITEMS = [
-  { id: 'pesanan', label: 'Pesanan' },
-  { id: 'antrean', label: 'Antrean persetujuan' },
-  { id: 'mutasi', label: 'Mutasi bank' },
-  { id: 'jejak', label: 'Jejak agen' },
-  { id: 'pengaturan', label: 'Pengaturan' },
+const INITIAL_BANK_MUTATIONS = [
+  {
+    id: 'MUT-004',
+    date: '2026-12-24',
+    time: '10:47',
+    sender: 'SARI M.',
+    amount: 180431,
+    reference: 'TRX48244',
+    note: 'TRSF E-BANKING CR 180431 SARI M',
+    matchedOrderId: 'A104',
+  },
+  {
+    id: 'MUT-003',
+    date: '2026-12-24',
+    time: '09:40',
+    sender: 'DEWI A.',
+    amount: 85112,
+    reference: 'TRX48190',
+    note: 'TRSF E-BANKING CR 85112 DEWI A',
+    matchedOrderId: 'A101',
+  },
+  {
+    id: 'MUT-002',
+    date: '2026-12-24',
+    time: '09:12',
+    sender: 'HENDRA W.',
+    amount: 129305,
+    reference: 'TRX48171',
+    note: 'BI-FAST CR 129305 HENDRA W',
+    matchedOrderId: null,
+  },
+  {
+    id: 'MUT-001',
+    date: '2026-12-24',
+    time: '08:55',
+    sender: 'NINA K.',
+    amount: 64118,
+    reference: 'TRX48155',
+    note: 'QRIS CR 64118 NINA K',
+    matchedOrderId: null,
+  },
 ];
 
-const STATUS_META = {
-  menunggu_bukti: { label: 'Menunggu bukti', badgeClass: 'badge-neutral' },
-  lunas: { label: 'Lunas', badgeClass: 'badge-success' },
-  perlu_keputusan: { label: 'Perlu keputusan', badgeClass: 'badge-warning' },
-  ditolak: { label: 'Ditolak', badgeClass: 'badge-danger' },
-};
+const INITIAL_DECISION_HISTORY = INITIAL_ORDERS.filter(
+  (order) => order.status === 'lunas' || order.status === 'ditolak'
+).map((order) => ({
+  id: `init-${order.id}`,
+  orderId: order.id,
+  buyerName: order.buyerName,
+  totalAmount: order.totalAmount,
+  action: order.status === 'lunas' ? 'Disetujui' : 'Ditolak',
+  time: order.proof?.time || '-',
+  note:
+    order.status === 'lunas'
+      ? 'Mutasi sesuai (data contoh awal)'
+      : 'Ditolak pada data contoh awal',
+}));
+
+const INITIAL_COMMAND_HISTORY = [
+  {
+    id: 'cmd-init-1',
+    time: '10:15',
+    prompt: 'Rekap pembayaran hari ini',
+    modeLabel: 'Rekap harian',
+    stepCount: 4,
+    status: 'Selesai',
+    result: '2 lunas (Rp265.543), 2 perlu keputusan',
+  },
+];
+
+function getInitialBuyerOrderParam() {
+  if (typeof window === 'undefined') return '';
+  return new URLSearchParams(window.location.search).get('bayar') || '';
+}
+
+function getCurrentTimeLabel() {
+  return new Date().toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 function App() {
-  const [viewMode, setViewMode] = useState('owner');
+  const initialBuyerParam = getInitialBuyerOrderParam();
   const [activeMenu, setActiveMenu] = useState('pesanan');
-  const [orders, setOrders] = useState(INITIAL_ORDERS);
-  const [traces, setTraces] = useState(AGENT_TRACES);
-  const [mutations, setMutations] = useState(INITIAL_MUTATIONS);
   const [settings, setSettings] = useState(INITIAL_SETTINGS);
+  const [orders, setOrders] = useState(INITIAL_ORDERS);
+  const [mutations, setMutations] = useState(INITIAL_BANK_MUTATIONS);
   const [selectedOrderId, setSelectedOrderId] = useState('A103');
-  const [buyerOrderId, setBuyerOrderId] = useState('A102');
-  const [showCreateOrder, setShowCreateOrder] = useState(false);
-  const [feedbackBanner, setFeedbackBanner] = useState(null);
+  const [isBuyerViewOpen, setIsBuyerViewOpen] = useState(
+    Boolean(initialBuyerParam)
+  );
+  const [buyerOrderId, setBuyerOrderId] = useState(() => {
+    if (
+      initialBuyerParam &&
+      INITIAL_ORDERS.some((order) => order.id === initialBuyerParam)
+    ) {
+      return initialBuyerParam;
+    }
+    return (
+      INITIAL_ORDERS.find((order) => order.status === 'menunggu_bukti')?.id ||
+      INITIAL_ORDERS[0]?.id ||
+      'A105'
+    );
+  });
+  const [isCreateOrderOpen, setIsCreateOrderOpen] = useState(false);
+  const [decisionHistory, setDecisionHistory] = useState(
+    INITIAL_DECISION_HISTORY
+  );
+  const [commandHistory, setCommandHistory] = useState(INITIAL_COMMAND_HISTORY);
+  const [notice, setNotice] = useState(null);
 
-  const menungguCount = orders.filter(
-    (order) => order.status === 'menunggu_bukti'
-  ).length;
-  const lunasCount = orders.filter((order) => order.status === 'lunas').length;
-  const perluKeputusanCount = orders.filter(
+  const queueCount = orders.filter(
     (order) => order.status === 'perlu_keputusan'
   ).length;
 
-  const activeBuyerOrder =
-    orders.find((order) => order.id === buyerOrderId) || orders[0];
+  const handleOpenBuyerPage = (orderId) => {
+    const preferredOrderId =
+      orderId ||
+      orders.find((order) => order.status === 'menunggu_bukti')?.id ||
+      orders[0]?.id ||
+      'A105';
+    setBuyerOrderId(preferredOrderId);
+    setIsBuyerViewOpen(true);
+    setNotice(null);
+  };
 
   const handleOpenOrderAction = (orderId, targetMenu) => {
     setSelectedOrderId(orderId);
     setActiveMenu(targetMenu);
+    setNotice(null);
   };
 
   const handleCreateOrder = (newOrder) => {
-    setOrders((prevOrders) => [newOrder, ...prevOrders]);
-    setBuyerOrderId(newOrder.id);
+    setOrders((prev) => [newOrder, ...prev]);
     setSelectedOrderId(newOrder.id);
-    setShowCreateOrder(false);
-    setFeedbackBanner({
-      type: 'success',
-      text: `Pesanan ${newOrder.id} (${newOrder.itemName}, ${formatRupiah(newOrder.totalAmount)}) dibuat. Siap dibayar lewat Halaman bayar pembeli.`,
+    setBuyerOrderId(newOrder.id);
+    setIsCreateOrderOpen(false);
+    setActiveMenu('pesanan');
+    setNotice({
+      text: `Pesanan ${newOrder.id} dibuat dengan total tagihan ${formatRupiah(
+        newOrder.totalAmount
+      )}.`,
+      actionLabel: `Buka halaman bayar ${newOrder.id} →`,
+      onAction: () => handleOpenBuyerPage(newOrder.id),
     });
   };
 
-  const handleAddMutations = (newItems) => {
-    setMutations((prev) => [...newItems, ...prev]);
-  };
-
-  const handleOrderDecision = (orderId, decision) => {
-    const targetOrder = orders.find((order) => order.id === orderId);
-    const nextStatus = decision === 'setujui' ? 'lunas' : 'ditolak';
-
-    setOrders((prevOrders) =>
-      prevOrders.map((order) =>
-        order.id === orderId ? { ...order, status: nextStatus } : order
-      )
-    );
-
-    if (targetOrder) {
-      setFeedbackBanner({
-        type: decision === 'setujui' ? 'success' : 'neutral',
-        text:
-          decision === 'setujui'
-            ? `Pesanan ${orderId} disetujui dan ditandai Lunas. Konfirmasi ke ${targetOrder.buyerName} sudah dikirim (simulasi).`
-            : `Pesanan ${orderId} ditolak. Balasan sopan dari agen ke ${targetOrder.buyerName} sudah dikirim (simulasi).`,
-      });
-    }
-  };
-
-  // Simulasi alur agen di frontend (sebelum tersambung ke backend Go)
-  const handleSubmitProof = (orderId, proofData) => {
-    const targetOrder = orders.find((order) => order.id === orderId);
-    if (!targetOrder) return;
-
-    const duplicateOrder = orders.find(
-      (order) =>
-        order.id !== orderId &&
-        order.proof &&
-        order.proof.ref === proofData.ref
-    );
-
-    const matchedMutation = mutations.find(
-      (item) =>
-        item.amount === targetOrder.totalAmount && !item.matchedOrderId
-    );
-
-    const isBelowAutoLimit =
-      targetOrder.totalAmount < settings.autoApproveLimit;
-    const isAutoApproved =
-      Boolean(matchedMutation) && !duplicateOrder && isBelowAutoLimit;
-
-    const enrichedProof = duplicateOrder
-      ? { ...proofData, duplicateOfOrderId: duplicateOrder.id }
-      : proofData;
-
-    // Bentuk jejak langkah agen sesuai hasil pencocokan saat ini
-    const steps = [
-      {
-        number: 1,
-        tool: 'baca_bukti_gambar',
-        argsPreview: `file="${proofData.fileName}"`,
-        resultText: `Nominal ${formatRupiah(proofData.amount)}, jam ${proofData.time}, pengirim ${proofData.sender}, ref ${proofData.ref}`,
-        status: 'ok',
-        durationMs: 760,
-        input: { file: proofData.fileName, channel: 'web_upload' },
-        output: {
-          nominal: proofData.amount,
-          jam: proofData.time,
-          pengirim: proofData.sender,
-          referensi: proofData.ref,
-        },
-      },
-      {
-        number: 2,
-        tool: 'ambil_pesanan',
-        argsPreview: `order_id="${orderId}"`,
-        resultText: `${targetOrder.itemName}, tagihan ${formatRupiah(targetOrder.totalAmount)}`,
-        status: 'ok',
-        durationMs: 38,
-        input: { order_id: orderId },
-        output: {
-          order_id: orderId,
-          barang: targetOrder.itemName,
-          tagihan: targetOrder.totalAmount,
-          batas_auto_setuju: settings.autoApproveLimit,
-        },
-      },
-      {
-        number: 3,
-        tool: 'cari_mutasi',
-        argsPreview: `nominal=${targetOrder.totalAmount}, jendela="${settings.matchWindowHours} jam"`,
-        resultText: matchedMutation
-          ? `Ditemukan: ${matchedMutation.id} pukul ${matchedMutation.time}`
-          : 'Tidak ditemukan',
-        status: matchedMutation ? 'ok' : 'fail',
-        durationMs: 62,
-        input: {
-          nominal: targetOrder.totalAmount,
-          jendela_jam: settings.matchWindowHours,
-        },
-        output: matchedMutation
-          ? {
-              ditemukan: true,
-              mutasi_id: matchedMutation.id,
-              waktu: matchedMutation.time,
-            }
-          : { ditemukan: false, jumlah_cocok: 0 },
-      },
-      {
-        number: 4,
-        tool: 'cek_referensi_ganda',
-        argsPreview: `ref="${proofData.ref}"`,
-        resultText: duplicateOrder
-          ? `Duplikat: sudah dipakai pesanan ${duplicateOrder.id}`
-          : 'Belum pernah dipakai',
-        status: duplicateOrder ? 'fail' : 'ok',
-        durationMs: 29,
-        input: { referensi: proofData.ref, exclude_order_id: orderId },
-        output: duplicateOrder
-          ? { duplikat: true, digunakan_oleh: duplicateOrder.id }
-          : { duplikat: false, digunakan_oleh: null },
-      },
-    ];
-
-    let traceSummary = '';
-    let traceFollowUp = '';
-    let recommendation = 'Tinjau';
-    let queueNote = '';
-    let nextReview = null;
-
-    if (isAutoApproved) {
-      recommendation = 'Auto-setujui';
-      traceSummary = `Semua pemeriksaan lolos dan nominal ${formatRupiah(targetOrder.totalAmount)} berada di bawah batas auto-setuju (${formatRupiah(settings.autoApproveLimit)}).`;
-      traceFollowUp =
-        'Agen langsung menandai pesanan Lunas dan mengirim konfirmasi otomatis ke pembeli (simulasi).';
-
-      steps.push(
-        {
-          number: 5,
-          tool: 'ubah_status_pesanan',
-          argsPreview: `order_id="${orderId}", status="lunas"`,
-          resultText: 'Status diperbarui menjadi Lunas',
-          status: 'ok',
-          durationMs: 31,
-          input: { order_id: orderId, status_baru: 'lunas', mode: 'auto' },
-          output: { berhasil: true, status: 'lunas' },
-        },
-        {
-          number: 6,
-          tool: 'kirim_balasan_pembeli',
-          argsPreview: `order_id="${orderId}", channel="web_upload"`,
-          resultText: `Konfirmasi lunas terkirim ke ${targetOrder.buyerName}`,
-          status: 'info',
-          durationMs: 45,
-          input: {
-            order_id: orderId,
-            pesan: `Pembayaran ${formatRupiah(targetOrder.totalAmount)} terverifikasi. Pesanan segera diproses.`,
-          },
-          output: { terkirim: true },
-        }
-      );
-    } else if (matchedMutation && !duplicateOrder) {
-      recommendation = 'Setujui';
-      queueNote = `Nominal >= batas auto-setuju (${formatRupiah(settings.autoApproveLimit)})`;
-      traceSummary = `Mutasi ${matchedMutation.id} cocok, tetapi nominal ${formatRupiah(targetOrder.totalAmount)} mencapai atau melebihi batas auto-setuju (${formatRupiah(settings.autoApproveLimit)}).`;
-      traceFollowUp =
-        'Karena nominal bernilai tinggi, agen menyerahkan keputusan akhir kepada pemilik toko.';
-
-      steps.push({
-        number: 5,
-        tool: 'minta_persetujuan',
-        argsPreview: `order_id="${orderId}"`,
-        resultText: 'Masuk antrean, rekomendasi: Setujui',
-        status: 'warn',
-        durationMs: 34,
-        input: {
-          order_id: orderId,
-          rekomendasi: 'Setujui',
-          alasan: 'melebihi_batas_auto_setuju',
-        },
-        output: { status_antrean: 'menunggu_pemilik' },
-      });
-    } else {
-      recommendation = 'Tolak';
-      queueNote = duplicateOrder
-        ? `Referensi sudah dipakai pesanan ${duplicateOrder.id}`
-        : 'Mutasi masuk tidak ditemukan';
-      traceSummary = duplicateOrder
-        ? `Nomor referensi ${proofData.ref} sudah tercatat pada pesanan ${duplicateOrder.id}.`
-        : `Tidak ada mutasi masuk sebesar ${formatRupiah(targetOrder.totalAmount)}, bahkan setelah cek ulang ${settings.retryDelayMinutes} menit (simulasi).`;
-      traceFollowUp =
-        'Kalau Anda menolak, agen membalas pembeli dengan sopan dan meminta notifikasi resmi dari bank.';
-
-      if (!duplicateOrder) {
-        steps.push(
-          {
-            number: 5,
-            tool: 'jadwalkan_cek_ulang',
-            argsPreview: `jeda="${settings.retryDelayMinutes} menit"`,
-            resultText: 'Dijadwalkan (simulasi)',
-            status: 'info',
-            durationMs: 24,
-            input: {
-              order_id: orderId,
-              delay_menit: settings.retryDelayMinutes,
-            },
-            output: {
-              job_id: `retry-${orderId.toLowerCase()}-1`,
-              status: 'terjadwal',
-            },
-          },
-          {
-            number: 6,
-            tool: 'cek_ulang',
-            argsPreview: `simulasi="+${settings.retryDelayMinutes} menit"`,
-            resultText: 'Mutasi tetap kosong',
-            status: 'fail',
-            durationMs: 65,
-            input: { order_id: orderId, nominal: targetOrder.totalAmount },
-            output: { ditemukan: false, percobaan: 2 },
-          }
-        );
-      }
-
-      steps.push({
-        number: steps.length + 1,
-        tool: 'minta_persetujuan',
-        argsPreview: `order_id="${orderId}"`,
-        resultText: 'Masuk antrean, rekomendasi: Tolak',
-        status: 'warn',
-        durationMs: 36,
-        input: {
-          order_id: orderId,
-          rekomendasi: 'Tolak',
-          alasan: duplicateOrder
-            ? `referensi_ganda_${duplicateOrder.id}`
-            : 'mutasi_tidak_ditemukan_setelah_cek_ulang',
-        },
-        output: { status_antrean: 'menunggu_pemilik' },
-      });
-    }
-
-    if (!isAutoApproved) {
-      nextReview = {
-        recommendation,
-        summary: traceSummary,
-        checks: [
-          { label: `Pesanan ${orderId} ditemukan`, passed: true },
-          { label: 'Nominal bukti sama dengan tagihan', passed: true },
-          {
-            label: duplicateOrder
-              ? `Referensi belum pernah dipakai (sudah dipakai ${duplicateOrder.id})`
-              : 'Referensi belum pernah dipakai',
-            passed: !duplicateOrder,
-          },
-          {
-            label: matchedMutation
-              ? `Mutasi masuk ${formatRupiah(targetOrder.totalAmount)} (${matchedMutation.id})`
-              : `Mutasi masuk ${formatRupiah(targetOrder.totalAmount)} (belum ditemukan)`,
-            passed: Boolean(matchedMutation),
-          },
-        ],
-        rejectReply: duplicateOrder
-          ? `Halo ${targetOrder.buyerName}, kami belum dapat memverifikasi pembayaran untuk pesanan ${orderId} (${formatRupiah(targetOrder.totalAmount)}) karena nomor referensi ${proofData.ref} terdeteksi sudah digunakan pada pesanan lain. Mohon kirimkan bukti transfer yang sesuai. Terima kasih.`
-          : `Halo ${targetOrder.buyerName}, kami belum dapat memverifikasi pembayaran untuk pesanan ${orderId} (${formatRupiah(targetOrder.totalAmount)}) karena mutasi masuk belum ditemukan. Mohon kirimkan notifikasi resmi dari bank Anda agar dapat kami periksa kembali. Terima kasih.`,
-      };
-    }
-
-    // Tandai mutasi terpakai bila cocok dan tidak duplikat
-    if (matchedMutation && !duplicateOrder) {
-      setMutations((prev) =>
-        prev.map((item) =>
-          item.id === matchedMutation.id
-            ? { ...item, matchedOrderId: orderId }
-            : item
-        )
-      );
-    }
-
-    setTraces((prev) => ({
-      ...prev,
-      [orderId]: {
-        receivedAt: proofData.time,
-        decisionType: isAutoApproved ? 'auto' : 'manual',
-        recommendation,
-        summary: traceSummary,
-        followUpNote: traceFollowUp,
-        steps,
-      },
-    }));
-
-    setOrders((prevOrders) =>
-      prevOrders.map((order) =>
+  const handleSubmitProof = (orderId, proofPayload) => {
+    setOrders((prev) =>
+      prev.map((order) =>
         order.id === orderId
           ? {
               ...order,
-              status: isAutoApproved ? 'lunas' : 'perlu_keputusan',
-              queueNote,
-              proof: enrichedProof,
-              review: nextReview,
+              status: 'perlu_keputusan',
+              queueSummary: 'Bukti baru diunggah — perlu cek mutasi',
+              proof: proofPayload,
             }
           : order
       )
     );
-
     setSelectedOrderId(orderId);
-    setFeedbackBanner({
-      type: isAutoApproved ? 'success' : 'neutral',
-      text: isAutoApproved
-        ? `Pesanan ${orderId} terverifikasi Lunas otomatis karena mutasi cocok dan nominal di bawah ${formatRupiah(settings.autoApproveLimit)} (simulasi).`
-        : `Bukti baru untuk pesanan ${orderId} telah diperiksa agen dan masuk ke Antrean persetujuan (simulasi).`,
+    setNotice({
+      text: `Bukti baru untuk pesanan ${orderId} masuk ke Antrean persetujuan.`,
+      actionLabel: 'Tinjau sekarang →',
+      onAction: () => {
+        setIsBuyerViewOpen(false);
+        setSelectedOrderId(orderId);
+        setActiveMenu('antrean');
+        setNotice(null);
+      },
     });
   };
 
-  if (viewMode === 'buyer') {
+  const handleImportMutations = (newRows) => {
+    setMutations((prev) => [...newRows, ...prev]);
+  };
+
+  const handleMatchMutation = (mutationId, orderId) => {
+    const targetMutation = mutations.find((item) => item.id === mutationId);
+    const targetOrder = orders.find((order) => order.id === orderId);
+    if (!targetMutation || !targetOrder) return;
+
+    setMutations((prev) =>
+      prev.map((item) =>
+        item.id === mutationId ? { ...item, matchedOrderId: orderId } : item
+      )
+    );
+    setOrders((prev) =>
+      prev.map((order) =>
+        order.id === orderId ? { ...order, status: 'lunas' } : order
+      )
+    );
+    setDecisionHistory((prev) => [
+      {
+        id: `${orderId}-mut-${Date.now()}`,
+        orderId,
+        buyerName: targetOrder.buyerName,
+        totalAmount: targetOrder.totalAmount,
+        action: 'Disetujui',
+        time: getCurrentTimeLabel(),
+        note: `Dicocokkan dengan mutasi ${
+          targetMutation.reference !== '-'
+            ? targetMutation.reference
+            : targetMutation.sender
+        } (${targetMutation.time})`,
+      },
+      ...prev,
+    ]);
+    setNotice({
+      text: `Mutasi ${formatRupiah(
+        targetMutation.amount
+      )} dicocokkan ke ${orderId}. Pesanan ditandai Lunas.`,
+    });
+  };
+
+  const handleDecision = (orderId, action, note) => {
+    const targetOrder = orders.find((order) => order.id === orderId);
+    if (!targetOrder) return;
+
+    const nextStatus = action === 'setujui' ? 'lunas' : 'ditolak';
+    const updatedOrders = orders.map((order) =>
+      order.id === orderId ? { ...order, status: nextStatus } : order
+    );
+    const remainingQueue = updatedOrders.filter(
+      (order) => order.status === 'perlu_keputusan'
+    );
+
+    setOrders(updatedOrders);
+    setSelectedOrderId(remainingQueue[0]?.id || orderId);
+    setDecisionHistory((prev) => [
+      {
+        id: `${orderId}-${Date.now()}`,
+        orderId,
+        buyerName: targetOrder.buyerName,
+        totalAmount: targetOrder.totalAmount,
+        action: action === 'setujui' ? 'Disetujui' : 'Ditolak',
+        time: getCurrentTimeLabel(),
+        note,
+      },
+      ...prev,
+    ]);
+    setNotice({
+      text:
+        action === 'setujui'
+          ? `Pesanan ${orderId} disetujui dan ditandai Lunas.`
+          : `Bukti pesanan ${orderId} ditolak.`,
+    });
+  };
+
+  const handleAskBuyer = (orderId, message) => {
+    const targetOrder = orders.find((order) => order.id === orderId);
+    if (!targetOrder) return;
+
+    const sentAt = getCurrentTimeLabel();
+
+    setOrders((prev) =>
+      prev.map((order) =>
+        order.id === orderId
+          ? { ...order, clarificationSentAt: sentAt }
+          : order
+      )
+    );
+    setDecisionHistory((prev) => [
+      {
+        id: `${orderId}-ask-${Date.now()}`,
+        orderId,
+        buyerName: targetOrder.buyerName,
+        totalAmount: targetOrder.totalAmount,
+        action: 'Tanya pembeli',
+        time: sentAt,
+        note: message || 'Permintaan bukti tambahan dikirim ke pembeli',
+      },
+      ...prev,
+    ]);
+    setNotice({
+      text: `Pesan klarifikasi untuk ${orderId} dicatat (simulasi).`,
+    });
+  };
+
+  const handleLogCommand = (entry) => {
+    setCommandHistory((prev) => [entry, ...prev]);
+  };
+
+  const handleSaveSettings = (nextSettings) => {
+    setSettings(nextSettings);
+    setNotice({
+      text: `Pengaturan toko "${nextSettings.storeName}" diperbarui.`,
+    });
+  };
+
+  const handleOpenTrace = (orderId) => {
+    setSelectedOrderId(orderId);
+    setActiveMenu('jejak');
+    setNotice(null);
+  };
+
+  const handleOpenApproval = (orderId) => {
+    setSelectedOrderId(orderId);
+    setActiveMenu('antrean');
+    setNotice(null);
+  };
+
+  if (isBuyerViewOpen) {
     return (
       <BuyerPayment
-        key={activeBuyerOrder.id}
-        order={activeBuyerOrder}
         orders={orders}
-        settings={settings}
+        selectedOrderId={buyerOrderId}
         onSelectOrder={setBuyerOrderId}
+        settings={settings}
         onSubmitProof={handleSubmitProof}
-        onBackToDashboard={() => setViewMode('owner')}
+        onBackToDashboard={() => setIsBuyerViewOpen(false)}
       />
     );
   }
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">CekBayar</div>
+    <div className="bg-sage text-ink flex min-h-screen flex-col md:flex-row">
+      <Sidebar
+        activeMenu={activeMenu}
+        onSelectMenu={(menuId) => {
+          setActiveMenu(menuId);
+          setNotice(null);
+        }}
+        queueCount={queueCount}
+        storeName={settings.storeName}
+        onOpenBuyerPage={() => handleOpenBuyerPage()}
+      />
 
-        <nav className="sidebar-nav">
-          {MENU_ITEMS.map((item) => {
-            const isActive = activeMenu === item.id;
-            const showQueueBadge =
-              item.id === 'antrean' && perluKeputusanCount > 0;
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`nav-item ${isActive ? 'active' : ''}`}
-                onClick={() => setActiveMenu(item.id)}
-              >
-                <span>{item.label}</span>
-                {showQueueBadge && (
-                  <span className="nav-badge">{perluKeputusanCount}</span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-divider">
-          <button
-            type="button"
-            className="btn-outline sidebar-switch-btn"
-            onClick={() => setViewMode('buyer')}
-          >
-            Halaman bayar pembeli
-          </button>
-        </div>
-      </aside>
-
-      <main className="main-content">
-        {feedbackBanner && (
-          <div className={`toast-banner ${feedbackBanner.type}`}>
-            <span>{feedbackBanner.text}</span>
+      <main className="min-w-0 flex-1 px-5 py-6 md:px-10 md:py-8">
+        {notice && (
+          <div className="border-ink bg-paper mb-5 flex flex-wrap items-center justify-between gap-4 border-l-4 px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>{notice.text}</span>
+              {notice.actionLabel && notice.onAction && (
+                <button
+                  type="button"
+                  onClick={notice.onAction}
+                  className="text-forest font-bold underline underline-offset-4 hover:opacity-80"
+                >
+                  {notice.actionLabel}
+                </button>
+              )}
+            </div>
             <button
               type="button"
-              className="toast-close"
-              onClick={() => setFeedbackBanner(null)}
-              aria-label="Tutup notifikasi"
+              onClick={() => setNotice(null)}
+              className="text-ink-muted hover:text-ink text-base leading-none font-bold"
+              aria-label="Tutup pemberitahuan"
             >
               ×
             </button>
@@ -446,142 +367,69 @@ function App() {
         )}
 
         {activeMenu === 'pesanan' ? (
-          <>
-            <header className="page-header page-header-row">
-              <div>
-                <h1>Pesanan</h1>
-                <p>Semua pesanan dan status pembayarannya hari ini.</p>
-              </div>
-              <button
-                type="button"
-                className="btn-primary page-header-btn"
-                onClick={() => setShowCreateOrder(true)}
-              >
-                + Buat pesanan
-              </button>
-            </header>
-
-            <section className="kpi-grid">
-              <div className="kpi-card">
-                <span className="kpi-label">Menunggu bukti</span>
-                <strong className="kpi-value">{menungguCount}</strong>
-              </div>
-
-              <div className="kpi-card">
-                <span className="kpi-label">Lunas hari ini</span>
-                <strong className="kpi-value kpi-success">{lunasCount}</strong>
-              </div>
-
-              <div className="kpi-card">
-                <span className="kpi-label">Perlu keputusan Anda</span>
-                <strong className="kpi-value kpi-warning">
-                  {perluKeputusanCount}
-                </strong>
-              </div>
-            </section>
-
-            <section className="panel">
-              <div className="table-wrap">
-                <table className="orders-table">
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Pembeli</th>
-                      <th>Barang</th>
-                      <th>Tagihan</th>
-                      <th>Status</th>
-                      <th className="col-action">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orders.map((order) => {
-                      const statusInfo = STATUS_META[order.status];
-                      const needsReview = order.status === 'perlu_keputusan';
-
-                      return (
-                        <tr key={order.id}>
-                          <td className="cell-id">{order.id}</td>
-                          <td>{order.buyerName}</td>
-                          <td>{order.itemName}</td>
-                          <td className="cell-amount">
-                            {formatRupiah(order.totalAmount)}
-                          </td>
-                          <td>
-                            <span
-                              className={`status-badge ${statusInfo.badgeClass}`}
-                            >
-                              {statusInfo.label}
-                            </span>
-                          </td>
-                          <td className="col-action">
-                            <button
-                              type="button"
-                              className={
-                                needsReview ? 'btn-primary' : 'btn-outline'
-                              }
-                              onClick={() =>
-                                handleOpenOrderAction(
-                                  order.id,
-                                  needsReview ? 'antrean' : 'jejak'
-                                )
-                              }
-                            >
-                              {needsReview ? 'Tinjau' : 'Lihat'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <p className="footnote">
-              Tagihan sudah termasuk kode unik tiga digit supaya setiap transfer
-              bisa dikenali. Semua data di layar ini sintetis.
-            </p>
-          </>
+          <OrdersPage
+            orders={orders}
+            onOpenImport={() => {
+              setActiveMenu('mutasi');
+              setNotice(null);
+            }}
+            onOpenCreateOrder={() => setIsCreateOrderOpen(true)}
+            onOpenOrderAction={handleOpenOrderAction}
+          />
         ) : activeMenu === 'antrean' ? (
           <ApprovalQueue
             orders={orders}
             selectedOrderId={selectedOrderId}
             onSelectOrder={setSelectedOrderId}
-            onDecideOrder={handleOrderDecision}
-            onOpenTrace={(orderId) => handleOpenOrderAction(orderId, 'jejak')}
-          />
-        ) : activeMenu === 'mutasi' ? (
-          <BankMutations
-            mutations={mutations}
-            onAddMutations={handleAddMutations}
+            onDecision={handleDecision}
+            onAskBuyer={handleAskBuyer}
+            decisionHistory={decisionHistory}
+            onOpenTrace={handleOpenTrace}
           />
         ) : activeMenu === 'jejak' ? (
           <AgentTrace
             orders={orders}
-            traces={traces}
             selectedOrderId={selectedOrderId}
             onSelectOrder={setSelectedOrderId}
-            onOpenQueue={(orderId) => handleOpenOrderAction(orderId, 'antrean')}
+            onOpenApproval={handleOpenApproval}
           />
+        ) : activeMenu === 'mutasi' ? (
+          <BankMutations
+            mutations={mutations}
+            orders={orders}
+            onImportMutations={handleImportMutations}
+            onMatchMutation={handleMatchMutation}
+            onOpenTrace={handleOpenTrace}
+          />
+        ) : activeMenu === 'asisten' ? (
+          <AssistantPage
+            orders={orders}
+            mutations={mutations}
+            commandHistory={commandHistory}
+            onLogCommand={handleLogCommand}
+            onOpenOrders={() => {
+              setActiveMenu('pesanan');
+              setNotice(null);
+            }}
+            onOpenApproval={handleOpenApproval}
+            onOpenTrace={handleOpenTrace}
+          />
+        ) : activeMenu === 'evaluasi' ? (
+          <EvaluationPage />
         ) : (
           <SettingsPage
             settings={settings}
-            onSaveSettings={(nextSettings) => {
-              setSettings(nextSettings);
-              setFeedbackBanner({
-                type: 'success',
-                text: `Pengaturan disimpan (batas auto-setuju: ${formatRupiah(nextSettings.autoApproveLimit)}).`,
-              });
-            }}
+            defaultSettings={INITIAL_SETTINGS}
+            onSaveSettings={handleSaveSettings}
           />
         )}
       </main>
 
-      {showCreateOrder && (
+      {isCreateOrderOpen && (
         <CreateOrderModal
           orders={orders}
-          onClose={() => setShowCreateOrder(false)}
-          onCreateOrder={handleCreateOrder}
+          onClose={() => setIsCreateOrderOpen(false)}
+          onCreate={handleCreateOrder}
         />
       )}
     </div>
