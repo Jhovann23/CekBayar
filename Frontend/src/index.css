@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Token desain buku kas (nilai warna sementara dari screenshot Figma) */
+@theme {
+  --color-forest: #0e3a2f;
+  --color-forest-hover: #164c3e;
+  --color-sage: #e7efea;
+  --color-paper: #fafbf9;
+  --color-paper-muted: #f2f5f2;
+  --color-ledge: #bed0c7;
+  --color-rule: #dde5e0;
+  --color-rule-dashed: #7c9389;
+  --color-ink: #12211c;
+  --color-ink-muted: #4b6158;
+  --color-sidebar-text: #dce8e2;
+  --color-highlight: #fde047;
+
+  --color-status-ok: #15803d;
+  --color-status-warn: #b45309;
+  --color-status-danger: #c92a2a;
+  --color-status-info: #1d4ed8;
+  --color-status-idle: #52635c;
+
+  --font-display: "Barlow Condensed", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-sage);
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
