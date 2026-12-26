@@ -26,6 +26,14 @@
 }
 
 @layer base {
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
   body {
     background-color: var(--color-sage);
     color: var(--color-ink);

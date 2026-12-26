@@ -557,7 +557,7 @@ function App() {
   }
 
   return (
-    <div className="bg-sage text-ink flex min-h-screen flex-col md:flex-row">
+    <div className="bg-sage text-ink relative flex min-h-screen w-full max-w-full flex-col overflow-x-clip md:flex-row">
       <Sidebar
         activeMenu={activeMenu}
         onSelectMenu={(menuId) => {
@@ -571,10 +571,10 @@ function App() {
         onLogout={handleLogout}
       />
 
-      <main className="min-w-0 flex-1 px-5 py-6 md:px-10 md:py-8">
+      <main className="w-full max-w-full min-w-0 flex-1 px-4 py-5 sm:px-5 sm:py-6 md:px-10 md:py-8">
         {notice && (
-          <div className="border-ink bg-paper mb-5 flex flex-wrap items-center justify-between gap-4 border-l-4 px-4 py-3 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="border-ink bg-paper mb-5 flex flex-wrap items-center justify-between gap-3 border-l-4 px-4 py-3 text-xs">
+            <div className="flex min-w-0 flex-wrap items-center gap-3 break-words">
               <span>{notice.text}</span>
               {notice.actionLabel && notice.onAction && (
                 <button
@@ -589,7 +589,7 @@ function App() {
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="text-ink-muted hover:text-ink text-base leading-none font-bold"
+              className="text-ink-muted hover:text-ink shrink-0 text-base leading-none font-bold"
               aria-label="Tutup pemberitahuan"
             >
               ×

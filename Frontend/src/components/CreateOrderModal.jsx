@@ -2,34 +2,21 @@ import { useEffect, useState } from 'react';
 import { formatRupiah } from '../data/mockData';
 
 function getNextOrderId(orders) {
-  const maxNum = orders.reduce((max, order) => {
-    const match = /^A(\d+)$/i.exec(order.id);
-    if (!match) return max;
-    return Math.max(max, Number(match[1]));
+  const maxNumber = orders.reduce((max, order) => {
+    const match = String(order.id || '').match(/\d+/);
+    const num = match ? Number(match[0]) : 0;
+    return num > max ? num : max;
   }, 100);
-
-  return `A${maxNum + 1}`;
+  return `A${maxNumber + 1}`;
 }
 
 function generateUniqueCode(orders) {
-  const usedCodes = new Set(
-    orders
-      .filter(
-        (order) =>
-          order.status === 'menunggu_bukti' ||
-          order.status === 'perlu_keputusan'
-      )
-      .map((order) => Number(order.totalAmount) % 1000)
-  );
-
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  const used = new Set(orders.map((order) => Number(order.uniqueCode)));
+  for (let i = 0; i < 50; i += 1) {
     const candidate = Math.floor(100 + Math.random() * 900);
-    if (!usedCodes.has(candidate)) {
-      return candidate;
-    }
+    if (!used.has(candidate)) return candidate;
   }
-
-  return 101;
+  return Math.floor(100 + Math.random() * 900);
 }
 
 function splitRupiahParts(amount) {
@@ -43,60 +30,56 @@ function splitRupiahParts(amount) {
   };
 }
 
-function getCurrentTimeShort() {
-  return new Date().toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 function CreateOrderModal({ orders, onClose, onCreate }) {
   const [nextOrderId] = useState(() => getNextOrderId(orders));
   const [buyerName, setBuyerName] = useState('');
   const [itemName, setItemName] = useState('');
-  const [baseAmountInput, setBaseAmountInput] = useState('');
-  const [uniqueCodeInput, setUniqueCodeInput] = useState(() =>
+  const [baseAmount, setBaseAmount] = useState('150000');
+  const [uniqueCode, setUniqueCode] = useState(() =>
     String(generateUniqueCode(orders))
   );
   const [error, setError] = useState('');
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [onClose]);
 
-  const parsedBaseAmount = Number(baseAmountInput.replace(/[^\d]/g, '')) || 0;
-  const parsedUniqueCode = Number(uniqueCodeInput.replace(/[^\d]/g, '')) || 0;
-  const isUniqueCodeValid = parsedUniqueCode >= 100 && parsedUniqueCode <= 999;
-  const totalAmount =
-    parsedBaseAmount > 0 && isUniqueCodeValid
-      ? parsedBaseAmount + parsedUniqueCode
-      : 0;
+  const numericBase = Number(baseAmount);
+  const numericCode = Number(uniqueCode);
+  const isBaseValid =
+    baseAmount !== '' && Number.isFinite(numericBase) && numericBase > 0;
+  const isCodeValid =
+    uniqueCode !== '' &&
+    Number.isInteger(numericCode) &&
+    numericCode >= 100 &&
+    numericCode <= 999;
 
-  const isCodeTaken =
-    isUniqueCodeValid &&
-    orders.some(
-      (order) =>
-        (order.status === 'menunggu_bukti' ||
-          order.status === 'perlu_keputusan') &&
-        Number(order.totalAmount) % 1000 ===
-          (totalAmount > 0 ? totalAmount % 1000 : parsedUniqueCode)
-    );
+  const totalPreview =
+    isBaseValid && isCodeValid ? numericBase + numericCode : null;
+  const totalParts =
+    totalPreview !== null ? splitRupiahParts(totalPreview) : null;
 
-  const totalParts = splitRupiahParts(totalAmount);
-
-  const handleRerollCode = () => {
-    setUniqueCodeInput(String(generateUniqueCode(orders)));
+  const handleRegenerateCode = () => {
+    setUniqueCode(String(generateUniqueCode(orders)));
     setError('');
   };
 
   const handleSubmit = (event) => {
     event.preventDefault();
+
     const cleanBuyer = buyerName.trim();
     const cleanItem = itemName.trim();
 
@@ -104,16 +87,19 @@ function CreateOrderModal({ orders, onClose, onCreate }) {
       setError('Nama pembeli wajib diisi.');
       return;
     }
+
     if (!cleanItem) {
       setError('Nama barang wajib diisi.');
       return;
     }
-    if (parsedBaseAmount <= 0) {
-      setError('Harga barang harus lebih dari Rp0.');
+
+    if (!isBaseValid) {
+      setError('Harga barang harus berupa angka lebih dari Rp0.');
       return;
     }
-    if (!isUniqueCodeValid) {
-      setError('Kode unik harus berupa 3 digit (100 sampai 999).');
+
+    if (!isCodeValid) {
+      setError('Kode unik harus 3 digit (100 sampai 999).');
       return;
     }
 
@@ -121,18 +107,21 @@ function CreateOrderModal({ orders, onClose, onCreate }) {
       id: nextOrderId,
       buyerName: cleanBuyer,
       itemName: cleanItem,
-      baseAmount: parsedBaseAmount,
-      uniqueCode: parsedUniqueCode,
-      totalAmount,
+      baseAmount: Math.round(numericBase),
+      uniqueCode: numericCode,
+      totalAmount: Math.round(numericBase) + numericCode,
       status: 'menunggu_bukti',
-      createdAt: getCurrentTimeShort(),
       proof: null,
+      createdAt: new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     });
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1915]/55 p-4"
+      className="fixed inset-0 z-50 box-border flex w-full items-center justify-center overflow-x-hidden overflow-y-auto bg-[#0b1915]/55 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-order-title"
@@ -142,32 +131,39 @@ function CreateOrderModal({ orders, onClose, onCreate }) {
         }
       }}
     >
-      <div className="border-ink bg-paper border-b-ledge w-full max-w-lg border-2 border-b-4 p-6">
-        <div className="border-rule-dashed flex items-start justify-between gap-4 border-b border-dashed pb-3">
-          <div>
+      <div className="border-ink bg-paper border-b-ledge box-border flex max-h-[92dvh] w-full max-w-lg min-w-0 flex-col overflow-hidden border-2 border-b-4">
+        {/* Header modal */}
+        <div className="border-rule-dashed flex shrink-0 items-start justify-between gap-3 border-b border-dashed px-4 pt-4 pb-3.5 sm:px-6 sm:pt-6 sm:pb-4">
+          <div className="min-w-0">
             <h2
               id="create-order-title"
-              className="font-display text-ink text-3xl leading-none font-extrabold"
+              className="font-display text-ink text-[26px] leading-none font-extrabold sm:text-3xl"
             >
               Pesanan baru · {nextOrderId}
             </h2>
-            <p className="text-ink-muted mt-1 text-xs">
+            <p className="text-ink-muted mt-1.5 text-xs leading-relaxed">
               Tagihan otomatis ditambahkan kode unik 3 digit untuk pencocokan
               mutasi.
             </p>
           </div>
+
           <button
             type="button"
             onClick={onClose}
-            className="text-ink-muted hover:text-ink text-xl leading-none font-bold"
-            aria-label="Tutup modal"
+            className="text-ink-muted hover:text-ink focus-visible:outline-forest shrink-0 px-1 text-2xl leading-none font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
+            aria-label="Tutup modal pesanan baru"
           >
             ×
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {/* Form: isi bisa di-scroll, footer tetap terlihat */}
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-4 sm:space-y-4 sm:px-6">
             <label className="block text-xs">
               <span className="text-ink-muted mb-1.5 block font-semibold">
                 Nama pembeli
@@ -180,8 +176,7 @@ function CreateOrderModal({ orders, onClose, onCreate }) {
                   setError('');
                 }}
                 placeholder="Mis. Budi Santoso"
-                className="border-ink bg-paper text-ink focus:border-forest w-full border px-3 py-2 text-[13px] focus:outline-none"
-                autoFocus
+                className="border-ink bg-paper text-ink focus:border-forest w-full min-w-0 border px-3 py-2 text-[13px] focus:outline-none"
               />
             </label>
 
@@ -197,110 +192,100 @@ function CreateOrderModal({ orders, onClose, onCreate }) {
                   setError('');
                 }}
                 placeholder="Mis. Kemeja linen"
-                className="border-ink bg-paper text-ink focus:border-forest w-full border px-3 py-2 text-[13px] focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_170px]">
-            <label className="block text-xs">
-              <span className="text-ink-muted mb-1.5 block font-semibold">
-                Harga barang (Rp)
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={baseAmountInput}
-                onChange={(e) => {
-                  const digitsOnly = e.target.value.replace(/[^\d]/g, '');
-                  setBaseAmountInput(digitsOnly);
-                  setError('');
-                }}
-                placeholder="150000"
-                className="border-ink bg-paper text-ink focus:border-forest w-full border px-3 py-2 text-[13px] tabular-nums focus:outline-none"
+                className="border-ink bg-paper text-ink focus:border-forest w-full min-w-0 border px-3 py-2 text-[13px] focus:outline-none"
               />
             </label>
 
-            <label className="block text-xs">
-              <span className="text-ink-muted mb-1.5 block font-semibold">
-                Kode unik (3 digit)
-              </span>
-              <div className="flex">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4">
+              <label className="block text-xs">
+                <span className="text-ink-muted mb-1.5 block font-semibold">
+                  Harga barang (Rp)
+                </span>
                 <input
-                  type="text"
+                  type="number"
                   inputMode="numeric"
-                  maxLength={3}
-                  value={uniqueCodeInput}
+                  min={1}
+                  value={baseAmount}
                   onChange={(e) => {
-                    const digitsOnly = e.target.value
-                      .replace(/[^\d]/g, '')
-                      .slice(0, 3);
-                    setUniqueCodeInput(digitsOnly);
+                    setBaseAmount(e.target.value);
                     setError('');
                   }}
-                  className="border-ink bg-paper text-ink focus:border-forest min-w-0 flex-1 border border-r-0 px-3 py-2 text-[13px] font-bold tabular-nums focus:outline-none"
+                  className="border-ink bg-paper text-ink focus:border-forest w-full min-w-0 border px-3 py-2 text-[13px] tabular-nums focus:outline-none"
                 />
-                <button
-                  type="button"
-                  onClick={handleRerollCode}
-                  className="border-ink bg-paper-muted text-ink hover:bg-sage border px-2.5 text-[11px] font-semibold transition-colors"
-                >
-                  Acak
-                </button>
-              </div>
-            </label>
-          </div>
+              </label>
 
-          {/* Ringkasan struk */}
-          <div className="border-rule-dashed bg-paper-muted border border-dashed p-4 text-[13px]">
-            <div className="flex items-center justify-between py-1">
-              <span className="text-ink-muted">Harga barang</span>
-              <span className="text-ink tabular-nums">
-                {formatRupiah(parsedBaseAmount)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between py-1">
-              <span className="text-ink-muted">Kode unik</span>
-              <span className="text-ink tabular-nums">
-                {isUniqueCodeValid ? formatRupiah(parsedUniqueCode) : '-'}
-              </span>
-            </div>
-            <div className="border-rule-dashed mt-2 flex items-center justify-between border-t border-dashed pt-3">
-              <span className="text-ink font-bold">Total transfer</span>
-              {totalAmount > 0 ? (
-                <span className="font-display text-ink text-[30px] leading-none font-extrabold tabular-nums">
-                  <span>{totalParts.prefix}</span>
-                  <span className="bg-highlight px-1">{totalParts.unique}</span>
+              <div className="text-xs">
+                <span className="text-ink-muted mb-1.5 block font-semibold">
+                  Kode unik (3 digit)
                 </span>
-              ) : (
-                <span className="text-ink-muted text-xs">
-                  Isi harga & kode unik
-                </span>
-              )}
+                <div className="flex items-stretch gap-2">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={100}
+                    max={999}
+                    value={uniqueCode}
+                    onChange={(e) => {
+                      setUniqueCode(e.target.value);
+                      setError('');
+                    }}
+                    aria-label="Kode unik 3 digit"
+                    className="border-ink bg-paper text-ink focus:border-forest w-full min-w-0 border px-3 py-2 text-[13px] font-bold tabular-nums focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleRegenerateCode}
+                    className="border-ink bg-paper text-ink hover:bg-paper-muted focus-visible:outline-forest shrink-0 border px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    Acak
+                  </button>
+                </div>
+              </div>
             </div>
-            {isCodeTaken && (
-              <p className="text-status-warn mt-2 text-[11px]">
-                Peringatan: 3 digit akhir ini sama dengan pesanan aktif lain.
-                Klik <strong>Acak</strong> agar tidak bentrok.
-              </p>
+
+            {/* Pratinjau total tagihan */}
+            <div className="border-rule-dashed bg-paper-muted flex flex-wrap items-end justify-between gap-2 border border-dashed px-4 py-3">
+              <div>
+                <p className="text-ink-muted text-[11px] font-semibold">
+                  Total transfer pembeli
+                </p>
+                <p className="text-ink-muted mt-0.5 text-[11px]">
+                  Harga barang + kode unik
+                </p>
+              </div>
+              <div className="font-display text-ink text-[26px] leading-none font-extrabold tabular-nums sm:text-[30px]">
+                {totalParts ? (
+                  <>
+                    <span>{totalParts.prefix}</span>
+                    <span className="bg-highlight px-1">
+                      {totalParts.unique}
+                    </span>
+                  </>
+                ) : (
+                  '-'
+                )}
+              </div>
+            </div>
+
+            {error && (
+              <div className="border-status-danger border-[1.5px] border-dashed bg-[#fdf4f3] px-3 py-2.5 text-xs font-semibold text-[#9f2323]">
+                {error}
+              </div>
             )}
           </div>
 
-          {error && (
-            <p className="text-status-danger text-xs font-semibold">{error}</p>
-          )}
-
-          <div className="flex flex-wrap justify-end gap-3 pt-2">
+          {/* Footer aksi */}
+          <div className="border-rule-dashed bg-paper grid shrink-0 grid-cols-2 gap-2.5 border-t border-dashed px-4 py-3.5 sm:flex sm:items-center sm:justify-end sm:gap-3 sm:px-6 sm:py-4">
             <button
               type="button"
               onClick={onClose}
-              className="border-ink bg-paper font-display text-ink hover:bg-paper-muted border-2 px-5 py-2 text-lg leading-none font-bold transition-colors"
+              className="border-ink bg-paper font-display text-ink hover:bg-paper-muted focus-visible:outline-forest border-2 px-4 py-2.5 text-base leading-none font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-5 sm:text-lg"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="border-forest bg-forest font-display text-paper hover:bg-forest-hover border-2 px-5 py-2 text-lg leading-none font-bold transition-colors"
+              className="border-forest bg-forest font-display text-paper hover:bg-forest-hover hover:border-forest-hover focus-visible:outline-forest border-2 px-4 py-2.5 text-base leading-none font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-5 sm:text-lg"
             >
               Buat pesanan
             </button>
