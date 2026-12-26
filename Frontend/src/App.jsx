@@ -6,10 +6,14 @@ import ApprovalQueue from './components/ApprovalQueue';
 import AgentTrace from './components/AgentTrace';
 import BankMutations from './components/BankMutations';
 import CreateOrderModal from './components/CreateOrderModal';
+import OrderDetailModal from './components/OrderDetailModal';
 import BuyerPayment from './components/BuyerPayment';
 import AssistantPage from './components/AssistantPage';
 import EvaluationPage from './components/EvaluationPage';
 import SettingsPage from './components/SettingsPage';
+import DemoLoginPage from './components/DemoLoginPage';
+
+const DEMO_SESSION_KEY = 'cekbayar_demo_user';
 
 const INITIAL_BANK_MUTATIONS = [
   {
@@ -87,6 +91,16 @@ const KNOWN_REF_OWNERS = {
   TRX48213: 'A103',
 };
 
+function getInitialDemoUser() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(DEMO_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 function getInitialBuyerOrderParam() {
   if (typeof window === 'undefined') return '';
   return new URLSearchParams(window.location.search).get('bayar') || '';
@@ -101,6 +115,7 @@ function getCurrentTimeLabel() {
 
 function App() {
   const initialBuyerParam = getInitialBuyerOrderParam();
+  const [demoUser, setDemoUser] = useState(getInitialDemoUser);
   const [activeMenu, setActiveMenu] = useState('pesanan');
   const [settings, setSettings] = useState(() => ({
     ...INITIAL_SETTINGS,
@@ -109,6 +124,7 @@ function App() {
   const [orders, setOrders] = useState(INITIAL_ORDERS);
   const [mutations, setMutations] = useState(INITIAL_BANK_MUTATIONS);
   const [selectedOrderId, setSelectedOrderId] = useState('A103');
+  const [detailOrderId, setDetailOrderId] = useState(null);
   const [isBuyerViewOpen, setIsBuyerViewOpen] = useState(
     Boolean(initialBuyerParam)
   );
@@ -135,6 +151,34 @@ function App() {
   const queueCount = orders.filter(
     (order) => order.status === 'perlu_keputusan'
   ).length;
+  const detailOrder = detailOrderId
+    ? orders.find((order) => order.id === detailOrderId) || null
+    : null;
+
+  const handleLogin = (userPayload) => {
+    setDemoUser(userPayload);
+    setNotice(null);
+    try {
+      window.sessionStorage.setItem(
+        DEMO_SESSION_KEY,
+        JSON.stringify(userPayload)
+      );
+    } catch {
+      // Abaikan jika browser memblokir sessionStorage
+    }
+  };
+
+  const handleLogout = () => {
+    setDemoUser(null);
+    setDetailOrderId(null);
+    setIsCreateOrderOpen(false);
+    setNotice(null);
+    try {
+      window.sessionStorage.removeItem(DEMO_SESSION_KEY);
+    } catch {
+      // Abaikan jika browser memblokir sessionStorage
+    }
+  };
 
   const handleOpenBuyerPage = (orderId) => {
     const preferredOrderId =
@@ -142,12 +186,14 @@ function App() {
       orders.find((order) => order.status === 'menunggu_bukti')?.id ||
       orders[0]?.id ||
       'A105';
+    setDetailOrderId(null);
     setBuyerOrderId(preferredOrderId);
     setIsBuyerViewOpen(true);
     setNotice(null);
   };
 
   const handleOpenOrderAction = (orderId, targetMenu) => {
+    setDetailOrderId(null);
     setSelectedOrderId(orderId);
     setActiveMenu(targetMenu);
     setNotice(null);
@@ -197,7 +243,6 @@ function App() {
       (knownOwnerId && knownOwnerId !== orderId ? knownOwnerId : null);
     const isDuplicateRef = Boolean(duplicateOrderId);
 
-    // Pada simulasi skenario editan, tidak ada dana masuk sungguhan di mutasi
     const matchingMutation =
       proofPayload.simulatorScenario === 'editan'
         ? null
@@ -473,17 +518,20 @@ function App() {
   };
 
   const handleOpenTrace = (orderId) => {
+    setDetailOrderId(null);
     setSelectedOrderId(orderId);
     setActiveMenu('jejak');
     setNotice(null);
   };
 
   const handleOpenApproval = (orderId) => {
+    setDetailOrderId(null);
     setSelectedOrderId(orderId);
     setActiveMenu('antrean');
     setNotice(null);
   };
 
+  // Halaman bayar pembeli selalu terbuka tanpa perlu login pemilik toko
   if (isBuyerViewOpen) {
     return (
       <BuyerPayment
@@ -493,6 +541,17 @@ function App() {
         settings={settings}
         onSubmitProof={handleSubmitProof}
         onBackToDashboard={() => setIsBuyerViewOpen(false)}
+      />
+    );
+  }
+
+  // Halaman masuk akun demo untuk juri (bila belum masuk)
+  if (!demoUser) {
+    return (
+      <DemoLoginPage
+        storeName={settings.storeName}
+        onLogin={handleLogin}
+        onOpenBuyerPage={() => handleOpenBuyerPage()}
       />
     );
   }
@@ -508,6 +567,8 @@ function App() {
         queueCount={queueCount}
         storeName={settings.storeName}
         onOpenBuyerPage={() => handleOpenBuyerPage()}
+        demoUser={demoUser}
+        onLogout={handleLogout}
       />
 
       <main className="min-w-0 flex-1 px-5 py-6 md:px-10 md:py-8">
@@ -545,6 +606,7 @@ function App() {
             }}
             onOpenCreateOrder={() => setIsCreateOrderOpen(true)}
             onOpenOrderAction={handleOpenOrderAction}
+            onViewOrderDetail={(orderId) => setDetailOrderId(orderId)}
           />
         ) : activeMenu === 'antrean' ? (
           <ApprovalQueue
@@ -603,6 +665,16 @@ function App() {
           orders={orders}
           onClose={() => setIsCreateOrderOpen(false)}
           onCreate={handleCreateOrder}
+        />
+      )}
+
+      {detailOrder && (
+        <OrderDetailModal
+          order={detailOrder}
+          onClose={() => setDetailOrderId(null)}
+          onOpenBuyerPage={handleOpenBuyerPage}
+          onOpenTrace={handleOpenTrace}
+          onOpenApproval={handleOpenApproval}
         />
       )}
     </div>
