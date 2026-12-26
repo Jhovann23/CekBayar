@@ -95,6 +95,7 @@ function formatMoneyValue(value) {
 
 function getReviewData(order) {
   const proof = order.proof || {};
+  const meta = order.reviewMeta || null;
   const fallback = FALLBACK_REVIEWS[order.id];
 
   const readAmount =
@@ -119,28 +120,31 @@ function getReviewData(order) {
 
   const amountMatched = Number(readAmount) === Number(order.totalAmount);
 
-  const checks = fallback?.checks || [
-    { label: 'Pesanan ditemukan', status: 'Lolos', tone: 'ok' },
-    {
-      label: 'Nominal sama dengan tagihan',
-      status: amountMatched ? 'Lolos' : 'Selisih',
-      tone: amountMatched ? 'ok' : 'warn',
-    },
-    { label: 'Referensi belum dipakai', status: 'Lolos', tone: 'ok' },
-    { label: 'Mutasi masuk', status: 'Perlu cek', tone: 'warn' },
-  ];
+  const checks = meta?.checks ||
+    fallback?.checks || [
+      { label: 'Pesanan ditemukan', status: 'Lolos', tone: 'ok' },
+      {
+        label: 'Nominal sama dengan tagihan',
+        status: amountMatched ? 'Lolos' : 'Selisih',
+        tone: amountMatched ? 'ok' : 'warn',
+      },
+      { label: 'Referensi belum dipakai', status: 'Lolos', tone: 'ok' },
+      { label: 'Mutasi masuk', status: 'Perlu cek', tone: 'warn' },
+    ];
 
-  const buyerHistory = fallback?.buyerHistory || {
-    previousTx: 0,
-    rejectedCount: 0,
-    duplicateRef: 'Tidak ada',
-    duplicateTone: 'neutral',
-  };
+  const buyerHistory = meta?.buyerHistory ||
+    fallback?.buyerHistory || {
+      previousTx: 0,
+      rejectedCount: 0,
+      duplicateRef: 'Tidak ada',
+      duplicateTone: 'neutral',
+    };
 
   return {
     queueSummary:
       order.queueSummary ||
       order.reason ||
+      meta?.queueSummary ||
       fallback?.queueSummary ||
       'Perlu verifikasi manual pemilik toko',
     receiptTime,
@@ -148,13 +152,19 @@ function getReviewData(order) {
     sender,
     reference,
     imageUrl: proof.imageUrl || proof.previewUrl || null,
-    duplicateOrderId: fallback?.duplicateOrderId || null,
+    duplicateOrderId: meta
+      ? meta.duplicateOrderId || null
+      : fallback?.duplicateOrderId || null,
     checks,
     buyerHistory,
-    recommendation: fallback?.recommendation || 'tanya',
+    recommendation:
+      meta?.recommendation || fallback?.recommendation || 'tanya',
     recommendationLabel:
-      fallback?.recommendationLabel || 'Disarankan: Tinjau ulang',
+      meta?.recommendationLabel ||
+      fallback?.recommendationLabel ||
+      'Disarankan: Tinjau ulang',
     recommendationText:
+      meta?.recommendationText ||
       fallback?.recommendationText ||
       'Bukti telah masuk dan membutuhkan pengecekan akhir terhadap mutasi bank.',
   };
@@ -441,14 +451,21 @@ function ApprovalQueue({
                   </div>
 
                   {review.imageUrl && (
-                    <a
-                      href={review.imageUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-forest mt-2 inline-block text-xs font-semibold underline underline-offset-4"
-                    >
-                      Buka gambar bukti asli
-                    </a>
+                    <div className="mt-3">
+                      <img
+                        src={review.imageUrl}
+                        alt={`Bukti transfer ${activeOrder.id}`}
+                        className="border-ink max-h-40 border object-contain"
+                      />
+                      <a
+                        href={review.imageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-forest mt-1.5 inline-block text-xs font-semibold underline underline-offset-4"
+                      >
+                        Buka gambar bukti asli
+                      </a>
+                    </div>
                   )}
 
                   <dl className="divide-rule mt-4 divide-y text-[13px]">
@@ -593,7 +610,7 @@ function ApprovalQueue({
                     <button
                       type="button"
                       onClick={handleSubmitDecision}
-                      className={`border-2 px-4 py-1.5 font-display text-base leading-none font-bold transition-colors ${
+                      className={`font-display border-2 px-4 py-1.5 text-base leading-none font-bold transition-colors ${
                         pendingDecision.action === 'setujui'
                           ? 'border-status-info bg-status-info text-paper hover:bg-[#1e40af]'
                           : 'border-status-danger bg-status-danger text-paper hover:bg-[#b02424]'

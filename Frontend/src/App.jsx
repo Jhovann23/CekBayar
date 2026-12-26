@@ -81,6 +81,12 @@ const INITIAL_COMMAND_HISTORY = [
   },
 ];
 
+const KNOWN_REF_OWNERS = {
+  TRX48190: 'A101',
+  TRX48244: 'A104',
+  TRX48213: 'A103',
+};
+
 function getInitialBuyerOrderParam() {
   if (typeof window === 'undefined') return '';
   return new URLSearchParams(window.location.search).get('bayar') || '';
@@ -96,7 +102,10 @@ function getCurrentTimeLabel() {
 function App() {
   const initialBuyerParam = getInitialBuyerOrderParam();
   const [activeMenu, setActiveMenu] = useState('pesanan');
-  const [settings, setSettings] = useState(INITIAL_SETTINGS);
+  const [settings, setSettings] = useState(() => ({
+    ...INITIAL_SETTINGS,
+    autoApproveLimit: INITIAL_SETTINGS.autoApproveLimit ?? 200000,
+  }));
   const [orders, setOrders] = useState(INITIAL_ORDERS);
   const [mutations, setMutations] = useState(INITIAL_BANK_MUTATIONS);
   const [selectedOrderId, setSelectedOrderId] = useState('A103');
@@ -160,21 +169,178 @@ function App() {
   };
 
   const handleSubmitProof = (orderId, proofPayload) => {
+    const targetOrder = orders.find((order) => order.id === orderId);
+    if (!targetOrder) {
+      return {
+        autoApproved: false,
+        message: 'Pesanan tidak ditemukan.',
+      };
+    }
+
+    const totalAmount = Number(targetOrder.totalAmount);
+    const readAmount = Number(proofPayload.readAmount ?? totalAmount);
+    const normalizedRef = String(proofPayload.reference || '').toUpperCase();
+    const autoApproveLimit = Number(settings.autoApproveLimit ?? 200000);
+    const autoApproveEnabled = settings.autoApproveExactMatch !== false;
+    const isUnderLimit = totalAmount < autoApproveLimit;
+    const amountMatched = readAmount === totalAmount;
+
+    const duplicateFromState = orders.find(
+      (order) =>
+        order.id !== orderId &&
+        order.proof?.reference &&
+        order.proof.reference.toUpperCase() === normalizedRef
+    );
+    const knownOwnerId = KNOWN_REF_OWNERS[normalizedRef];
+    const duplicateOrderId =
+      duplicateFromState?.id ||
+      (knownOwnerId && knownOwnerId !== orderId ? knownOwnerId : null);
+    const isDuplicateRef = Boolean(duplicateOrderId);
+
+    // Pada simulasi skenario editan, tidak ada dana masuk sungguhan di mutasi
+    const matchingMutation =
+      proofPayload.simulatorScenario === 'editan'
+        ? null
+        : mutations.find(
+            (item) =>
+              !item.matchedOrderId && Number(item.amount) === readAmount
+          ) || null;
+
+    if (
+      !isDuplicateRef &&
+      amountMatched &&
+      matchingMutation &&
+      isUnderLimit &&
+      autoApproveEnabled
+    ) {
+      setMutations((prev) =>
+        prev.map((item) =>
+          item.id === matchingMutation.id
+            ? { ...item, matchedOrderId: orderId }
+            : item
+        )
+      );
+      setOrders((prev) =>
+        prev.map((order) =>
+          order.id === orderId
+            ? {
+                ...order,
+                status: 'lunas',
+                proof: proofPayload,
+                reviewMeta: null,
+              }
+            : order
+        )
+      );
+      setDecisionHistory((prev) => [
+        {
+          id: `${orderId}-auto-${Date.now()}`,
+          orderId,
+          buyerName: targetOrder.buyerName,
+          totalAmount,
+          action: 'Disetujui',
+          time: proofPayload.time || getCurrentTimeLabel(),
+          note: `Auto-lunas: mutasi cocok (${matchingMutation.reference}) dan tagihan di bawah batas ${formatRupiah(autoApproveLimit)}`,
+        },
+        ...prev,
+      ]);
+
+      const message = `Pesanan ${orderId} ditandai Lunas otomatis (mutasi cocok & di bawah batas ${formatRupiah(autoApproveLimit)}).`;
+      setNotice({ text: message });
+      return { autoApproved: true, message };
+    }
+
+    const checks = [
+      { label: 'Pesanan ditemukan', status: 'Lolos', tone: 'ok' },
+      {
+        label: 'Nominal sama dengan tagihan',
+        status: amountMatched ? 'Lolos' : 'Selisih',
+        tone: amountMatched ? 'ok' : 'danger',
+      },
+      {
+        label: 'Referensi belum dipakai',
+        status: isDuplicateRef ? 'Ganda' : 'Lolos',
+        tone: isDuplicateRef ? 'danger' : 'ok',
+      },
+      {
+        label: 'Mutasi masuk',
+        status: matchingMutation ? 'Cocok' : 'Tidak ada',
+        tone: matchingMutation ? 'ok' : 'danger',
+      },
+      {
+        label: `Di bawah batas (${formatRupiah(autoApproveLimit)})`,
+        status: isUnderLimit ? 'Lolos' : 'Di atas batas',
+        tone: isUnderLimit ? 'ok' : 'warn',
+      },
+    ];
+
+    let queueSummary = 'Mutasi masuk tidak ditemukan';
+    let recommendation = 'tolak';
+    let recommendationLabel = 'Disarankan: Tolak';
+    let recommendationText = `Tidak ada dana masuk senilai ${formatRupiah(readAmount)} di mutasi bank. Analisis gambar hanya bukti pendukung; penentunya mutasi bank.`;
+
+    if (isDuplicateRef) {
+      queueSummary = `Referensi sudah dipakai pesanan ${duplicateOrderId}`;
+      recommendation = 'tanya';
+      recommendationLabel = 'Disarankan: Tanya pembeli';
+      recommendationText = `Nomor referensi ${normalizedRef} sudah tercatat pada pesanan ${duplicateOrderId}. Minta konfirmasi atau bukti transfer baru sebelum menyetujui.`;
+    } else if (!amountMatched) {
+      queueSummary = `Nominal bukti kurang (${formatRupiah(readAmount)})`;
+      recommendation = 'tanya';
+      recommendationLabel = 'Disarankan: Tanya pembeli';
+      recommendationText = `Nominal terbaca ${formatRupiah(readAmount)} tidak sama dengan tagihan ${formatRupiah(totalAmount)}. Minta pembeli melunasi selisih atau mengirim bukti lain.`;
+    } else if (!matchingMutation && !isUnderLimit) {
+      queueSummary = 'Mutasi tidak ditemukan & di atas batas';
+      recommendation = 'tolak';
+      recommendationLabel = 'Disarankan: Tolak';
+      recommendationText = `Tidak ada dana masuk senilai ${formatRupiah(readAmount)} di mutasi bank, dan tagihan juga berada pada/di atas batas auto-setuju ${formatRupiah(autoApproveLimit)}.`;
+    } else if (matchingMutation && !isUnderLimit) {
+      queueSummary = `Di atas batas auto-setuju (${formatRupiah(autoApproveLimit)})`;
+      recommendation = 'setujui';
+      recommendationLabel = 'Disarankan: Setujui';
+      recommendationText = `Mutasi masuk cocok (${formatRupiah(readAmount)}), namun tagihan tidak boleh auto-lunas karena nilainya sama atau di atas batas ${formatRupiah(autoApproveLimit)}.`;
+    } else if (matchingMutation && !autoApproveEnabled) {
+      queueSummary = 'Auto-lunas dinonaktifkan di Pengaturan';
+      recommendation = 'setujui';
+      recommendationLabel = 'Disarankan: Setujui';
+      recommendationText = `Mutasi masuk cocok (${formatRupiah(readAmount)}), menunggu konfirmasi manual pemilik toko.`;
+    }
+
+    const reviewMeta = {
+      queueSummary,
+      duplicateOrderId,
+      checks,
+      buyerHistory: {
+        previousTx: 1,
+        rejectedCount: 0,
+        duplicateRef: isDuplicateRef
+          ? `1 (${duplicateOrderId})`
+          : 'Tidak ada',
+        duplicateTone: isDuplicateRef ? 'danger' : 'neutral',
+      },
+      recommendation,
+      recommendationLabel,
+      recommendationText,
+    };
+
     setOrders((prev) =>
       prev.map((order) =>
         order.id === orderId
           ? {
               ...order,
               status: 'perlu_keputusan',
-              queueSummary: 'Bukti baru diunggah — perlu cek mutasi',
+              queueSummary,
               proof: proofPayload,
+              reviewMeta,
             }
           : order
       )
     );
     setSelectedOrderId(orderId);
+
+    const message = `Bukti untuk pesanan ${orderId} diterima dan masuk Antrean persetujuan (${queueSummary}).`;
     setNotice({
-      text: `Bukti baru untuk pesanan ${orderId} masuk ke Antrean persetujuan.`,
+      text: message,
       actionLabel: 'Tinjau sekarang →',
       onAction: () => {
         setIsBuyerViewOpen(false);
@@ -183,6 +349,8 @@ function App() {
         setNotice(null);
       },
     });
+
+    return { autoApproved: false, message };
   };
 
   const handleImportMutations = (newRows) => {
@@ -298,7 +466,9 @@ function App() {
   const handleSaveSettings = (nextSettings) => {
     setSettings(nextSettings);
     setNotice({
-      text: `Pengaturan toko "${nextSettings.storeName}" diperbarui.`,
+      text: `Pengaturan toko "${nextSettings.storeName}" diperbarui (batas auto-setuju ${formatRupiah(
+        nextSettings.autoApproveLimit
+      )}).`,
     });
   };
 
@@ -419,7 +589,10 @@ function App() {
         ) : (
           <SettingsPage
             settings={settings}
-            defaultSettings={INITIAL_SETTINGS}
+            defaultSettings={{
+              ...INITIAL_SETTINGS,
+              autoApproveLimit: INITIAL_SETTINGS.autoApproveLimit ?? 200000,
+            }}
             onSaveSettings={handleSaveSettings}
           />
         )}
