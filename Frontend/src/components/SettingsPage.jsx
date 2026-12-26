@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatRupiah } from '../data/mockData';
 
 function normalizeSettings(raw) {
   return {
@@ -6,6 +7,10 @@ function normalizeSettings(raw) {
     bankName: raw?.bankName || 'Bank Contoh',
     accountNumber: raw?.accountNumber || '0123 4567 89',
     accountHolder: raw?.accountHolder || raw?.storeName || 'Toko Rina Kreasi',
+    autoApproveLimit:
+      raw?.autoApproveLimit !== undefined
+        ? String(raw.autoApproveLimit)
+        : '200000',
     mutationWindowHours:
       raw?.mutationWindowHours !== undefined
         ? String(raw.mutationWindowHours)
@@ -36,6 +41,13 @@ function SettingsPage({ settings, defaultSettings, onSaveSettings }) {
   const [error, setError] = useState('');
   const [savedAt, setSavedAt] = useState('');
 
+  const limitPreview =
+    form.autoApproveLimit !== '' &&
+    Number.isFinite(Number(form.autoApproveLimit)) &&
+    Number(form.autoApproveLimit) >= 0
+      ? formatRupiah(Number(form.autoApproveLimit))
+      : '-';
+
   const handleChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
     setError('');
@@ -61,9 +73,19 @@ function SettingsPage({ settings, defaultSettings, onSaveSettings }) {
       return;
     }
 
+    const autoApproveLimit = Number(form.autoApproveLimit);
     const windowHours = Number(form.mutationWindowHours);
     const delayMinutes = Number(form.recheckDelayMinutes);
     const tolerance = Number(form.amountTolerance);
+
+    if (
+      form.autoApproveLimit === '' ||
+      !Number.isFinite(autoApproveLimit) ||
+      autoApproveLimit < 0
+    ) {
+      setError('Batas auto-setuju harus berupa angka Rp0 atau lebih.');
+      return;
+    }
 
     if (!Number.isFinite(windowHours) || windowHours < 1 || windowHours > 48) {
       setError('Jendela cek mutasi harus antara 1 sampai 48 jam.');
@@ -90,6 +112,7 @@ function SettingsPage({ settings, defaultSettings, onSaveSettings }) {
       bankName: cleanBank,
       accountNumber: cleanAccount,
       accountHolder: cleanHolder,
+      autoApproveLimit,
       mutationWindowHours: windowHours,
       recheckDelayMinutes: delayMinutes,
       amountTolerance: tolerance,
@@ -199,7 +222,27 @@ function SettingsPage({ settings, defaultSettings, onSaveSettings }) {
             </p>
           </div>
 
-          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="block text-xs">
+              <span className="text-ink-muted mb-1.5 block font-semibold">
+                Batas auto-setuju (Rp)
+              </span>
+              <input
+                type="number"
+                min={0}
+                step={1000}
+                value={form.autoApproveLimit}
+                onChange={(e) =>
+                  handleChange('autoApproveLimit', e.target.value)
+                }
+                className="border-ink bg-paper text-ink focus:border-forest w-full border px-3 py-2 text-[13px] tabular-nums focus:outline-none"
+              />
+              <span className="text-ink-muted mt-1.5 block text-[11px]">
+                Aktif: <strong className="text-ink">{limitPreview}</strong> (≥
+                batas wajib tinjau manual)
+              </span>
+            </label>
+
             <label className="block text-xs">
               <span className="text-ink-muted mb-1.5 block font-semibold">
                 Jendela cek mutasi (jam)
@@ -252,8 +295,8 @@ function SettingsPage({ settings, defaultSettings, onSaveSettings }) {
             {[
               {
                 field: 'autoApproveExactMatch',
-                title: 'Tandai lunas otomatis jika mutasi cocok persis',
-                desc: 'Nominal sama persis termasuk 3 digit kode unik dan referensi belum pernah dipakai.',
+                title: 'Tandai lunas otomatis jika mutasi cocok di bawah batas',
+                desc: 'Hanya berlaku bila nominal sama persis, referensi belum dipakai, mutasi ditemukan, dan tagihan di bawah batas auto-setuju.',
               },
               {
                 field: 'requireHumanOnDuplicateRef',

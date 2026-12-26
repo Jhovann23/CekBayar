@@ -1,18 +1,18 @@
 import { useState } from 'react';
 import { formatRupiah } from '../data/mockData';
 
-const STATUS_META = {
+const STATUS_BADGE = {
   menunggu_bukti: {
     label: 'Menunggu bukti',
     className: 'border-status-idle text-status-idle',
   },
-  lunas: {
-    label: 'Lunas',
-    className: 'border-status-ok text-status-ok',
-  },
   perlu_keputusan: {
     label: 'Perlu keputusan',
     className: 'border-status-warn text-status-warn',
+  },
+  lunas: {
+    label: 'Lunas',
+    className: 'border-status-ok text-status-ok',
   },
   ditolak: {
     label: 'Ditolak',
@@ -36,51 +36,52 @@ function OrdersPage({
   onOpenImport,
   onOpenCreateOrder,
   onOpenOrderAction,
+  onViewOrderDetail,
 }) {
   const [activeFilter, setActiveFilter] = useState('semua');
 
-  const countByStatus = (status) =>
-    orders.filter((order) => order.status === status).length;
-
-  const rejectedCount = countByStatus('ditolak');
+  const reviewCount = orders.filter(
+    (order) => order.status === 'perlu_keputusan'
+  ).length;
+  const waitingCount = orders.filter(
+    (order) => order.status === 'menunggu_bukti'
+  ).length;
+  const paidCount = orders.filter((order) => order.status === 'lunas').length;
+  const rejectedCount = orders.filter(
+    (order) => order.status === 'ditolak'
+  ).length;
 
   const filterTabs = [
     { id: 'semua', label: 'Semua', count: orders.length },
-    {
-      id: 'perlu_keputusan',
-      label: 'Perlu keputusan',
-      count: countByStatus('perlu_keputusan'),
-    },
-    {
-      id: 'menunggu_bukti',
-      label: 'Menunggu bukti',
-      count: countByStatus('menunggu_bukti'),
-    },
-    { id: 'lunas', label: 'Lunas', count: countByStatus('lunas') },
+    { id: 'perlu_keputusan', label: 'Perlu keputusan', count: reviewCount },
+    { id: 'menunggu_bukti', label: 'Menunggu bukti', count: waitingCount },
+    { id: 'lunas', label: 'Lunas', count: paidCount },
+    ...(rejectedCount > 0
+      ? [{ id: 'ditolak', label: 'Ditolak', count: rejectedCount }]
+      : []),
   ];
 
-  if (rejectedCount > 0) {
-    filterTabs.push({ id: 'ditolak', label: 'Ditolak', count: rejectedCount });
-  }
+  const effectiveFilter =
+    activeFilter === 'ditolak' && rejectedCount === 0 ? 'semua' : activeFilter;
 
   const filteredOrders =
-    activeFilter === 'semua'
+    effectiveFilter === 'semua'
       ? orders
-      : orders.filter((order) => order.status === activeFilter);
+      : orders.filter((order) => order.status === effectiveFilter);
 
   return (
-    <div>
+    <div className="w-full max-w-full min-w-0">
       {/* Header halaman */}
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display text-ink text-[40px] leading-none font-extrabold tracking-tight">
+      <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
+        <h1 className="font-display text-ink text-[34px] leading-none font-extrabold tracking-tight sm:text-[40px]">
           Pesanan
         </h1>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-3">
           <button
             type="button"
             onClick={onOpenImport}
-            className="border-ink bg-paper font-display text-ink hover:bg-paper-muted border-2 px-5 py-2.5 text-lg leading-none font-bold transition-colors"
+            className="border-ink bg-paper font-display text-ink hover:bg-paper-muted focus-visible:outline-forest border-2 px-3 py-2.5 text-[15px] leading-none font-bold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-5 sm:text-lg"
           >
             Impor mutasi
           </button>
@@ -88,22 +89,21 @@ function OrdersPage({
           <button
             type="button"
             onClick={onOpenCreateOrder}
-            className="border-forest bg-forest font-display text-paper hover:bg-forest-hover hover:border-forest-hover border-2 px-5 py-2.5 text-lg leading-none font-bold transition-colors"
+            className="border-forest bg-forest font-display text-paper hover:bg-forest-hover hover:border-forest-hover focus-visible:outline-forest border-2 px-3 py-2.5 text-[15px] leading-none font-bold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-5 sm:text-lg"
           >
             Pesanan baru
           </button>
         </div>
       </header>
 
-      {/* Tab filter */}
+      {/* Tab filter tanpa overflow agar tidak memunculkan panah scroll */}
       <div
-        className="border-rule-dashed mt-7 flex items-center gap-6 overflow-x-auto border-b border-dashed"
+        className="border-rule-dashed mt-5 flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-dashed sm:mt-7 sm:gap-x-7"
         role="tablist"
         aria-label="Filter status pesanan"
       >
         {filterTabs.map((tab) => {
-          const isActive = activeFilter === tab.id;
-
+          const isActive = effectiveFilter === tab.id;
           return (
             <button
               key={tab.id}
@@ -111,7 +111,7 @@ function OrdersPage({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveFilter(tab.id)}
-              className={`-mb-px flex shrink-0 items-center gap-2 border-b-[3px] pb-3 text-[13px] transition-colors ${
+              className={`focus-visible:outline-forest -mb-px flex shrink-0 items-center gap-2 border-b-[3px] pb-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:pb-3 sm:text-[13px] ${
                 isActive
                   ? 'border-forest text-ink font-semibold'
                   : 'text-ink-muted hover:text-ink border-transparent'
@@ -126,26 +126,38 @@ function OrdersPage({
         })}
       </div>
 
-      {/* Tabel buku kas */}
-      <section className="bg-paper border-ledge mt-4 overflow-x-auto border-b-[3px]">
+      {/* Petunjuk geser khusus layar kecil */}
+      <p className="text-ink-muted mt-4 text-right text-[11px] sm:hidden">
+        Geser tabel ke samping →
+      </p>
+
+      {/* Tabel pesanan */}
+      <section className="relative bg-paper border-ledge mt-1.5 w-full max-w-full overflow-x-auto border-b-[3px] sm:mt-5">
         <table className="w-full border-collapse text-[13px]">
           <thead>
             <tr className="bg-paper-muted border-rule-dashed text-ink-muted border-b border-dashed text-left text-xs">
-              <th className="px-5 py-3 font-normal whitespace-nowrap">ID</th>
-              <th className="px-4 py-3 font-normal whitespace-nowrap">
+              <th className="bg-paper-muted border-rule sticky left-0 z-10 border-r px-3.5 py-3 font-normal whitespace-nowrap sm:px-5 md:static md:border-r-0">
+                ID
+              </th>
+              <th className="px-3.5 py-3 font-normal whitespace-nowrap sm:px-4">
                 Pembeli
               </th>
-              <th className="px-4 py-3 font-normal whitespace-nowrap">Barang</th>
-              <th className="px-4 py-3 text-right font-normal whitespace-nowrap">
+              <th className="px-3.5 py-3 font-normal whitespace-nowrap sm:px-4">
+                Barang
+              </th>
+              <th className="px-3.5 py-3 text-right font-normal whitespace-nowrap sm:px-4">
                 Tagihan
               </th>
-              <th className="px-4 py-3 font-normal whitespace-nowrap">
+              <th className="px-3.5 py-3 font-normal whitespace-nowrap sm:px-4">
                 Bukti masuk
               </th>
-              <th className="px-4 py-3 font-normal whitespace-nowrap">Status</th>
-              <th className="px-5 py-3 text-right font-normal whitespace-nowrap">
-                <span className="sr-only">Aksi</span>
+              <th className="px-3.5 py-3 font-normal whitespace-nowrap sm:px-4">
+                Status
               </th>
+              <th
+                className="px-3.5 py-3 text-right font-normal whitespace-nowrap sm:px-5"
+                aria-label="Aksi"
+              />
             </tr>
           </thead>
 
@@ -156,60 +168,71 @@ function OrdersPage({
                   colSpan={7}
                   className="text-ink-muted px-5 py-8 text-center text-xs"
                 >
-                  Belum ada pesanan dengan status ini.
+                  Tidak ada pesanan pada filter status ini.
                 </td>
               </tr>
             ) : (
               filteredOrders.map((order) => {
-                const statusInfo = STATUS_META[order.status];
                 const { prefix, unique } = splitRupiahParts(order.totalAmount);
+                const statusInfo =
+                  STATUS_BADGE[order.status] || STATUS_BADGE.menunggu_bukti;
+                const proofTime = order.proof?.time || order.proofTime || '-';
                 const needsReview = order.status === 'perlu_keputusan';
 
                 return (
                   <tr
                     key={order.id}
-                    className="border-rule hover:bg-paper-muted/60 border-b transition-colors last:border-b-0"
+                    className="group border-rule hover:bg-paper-muted/60 border-b transition-colors last:border-b-0"
                   >
-                    <td className="text-ink px-5 py-3.5 font-semibold whitespace-nowrap">
-                      {order.id}
+                    <td className="bg-paper group-hover:bg-paper-muted border-rule text-ink sticky left-0 z-10 border-r px-3.5 py-3.5 font-bold whitespace-nowrap tabular-nums transition-colors sm:px-5 sm:py-4 md:static md:border-r-0">
+                      <button
+                        type="button"
+                        onClick={() => onViewOrderDetail(order.id)}
+                        className="focus-visible:outline-forest underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        {order.id}
+                      </button>
                     </td>
-                    <td className="text-ink px-4 py-3.5 whitespace-nowrap">
+                    <td className="text-ink px-3.5 py-3.5 whitespace-nowrap sm:px-4 sm:py-4">
                       {order.buyerName}
                     </td>
-                    <td className="text-ink px-4 py-3.5 whitespace-nowrap">
+                    <td className="text-ink px-3.5 py-3.5 whitespace-nowrap sm:px-4 sm:py-4">
                       {order.itemName}
                     </td>
-                    <td className="text-ink px-4 py-3.5 text-right whitespace-nowrap tabular-nums">
+                    <td className="text-ink px-3.5 py-3.5 text-right whitespace-nowrap tabular-nums sm:px-4 sm:py-4">
                       <span>{prefix}</span>
                       <span className="bg-highlight text-ink px-0.5 font-semibold">
                         {unique}
                       </span>
                     </td>
-                    <td className="text-ink px-4 py-3.5 whitespace-nowrap tabular-nums">
-                      {order.proof?.time || '-'}
+                    <td className="text-ink px-3.5 py-3.5 whitespace-nowrap tabular-nums sm:px-4 sm:py-4">
+                      {proofTime}
                     </td>
-                    <td className="px-4 py-3.5 whitespace-nowrap">
+                    <td className="px-3.5 py-3.5 whitespace-nowrap sm:px-4 sm:py-4">
                       <span
                         className={`inline-block border-[1.5px] px-2.5 py-0.5 text-xs font-semibold ${statusInfo.className}`}
                       >
                         {statusInfo.label}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenOrderAction(
-                            order.id,
-                            needsReview ? 'antrean' : 'jejak'
-                          )
-                        }
-                        className={`text-ink underline-offset-4 hover:underline ${
-                          needsReview ? 'font-bold' : 'font-normal'
-                        }`}
-                      >
-                        {needsReview ? 'Tinjau' : 'Lihat'}
-                      </button>
+                    <td className="px-3.5 py-3.5 text-right whitespace-nowrap sm:px-5 sm:py-4">
+                      {needsReview ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenOrderAction(order.id, 'antrean')}
+                          className="text-ink focus-visible:outline-forest font-bold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                        >
+                          Tinjau
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onViewOrderDetail(order.id)}
+                          className="text-ink focus-visible:outline-forest underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                        >
+                          Lihat
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

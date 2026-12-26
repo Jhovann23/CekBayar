@@ -21,11 +21,19 @@
   --color-status-info: #1d4ed8;
   --color-status-idle: #52635c;
 
-  --font-display: "Barlow Condensed", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Anton", Impact, system-ui, sans-serif;
+  --font-mono: "Courier Prime", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
   body {
     background-color: var(--color-sage);
     color: var(--color-ink);
@@ -36,4 +44,11 @@
   button:not(:disabled) {
     cursor: pointer;
   }
+}
+
+/* Anton hanya punya weight 400; cegah browser membuat faux-bold */
+.font-display {
+  font-weight: 400;
+  font-synthesis: none;
+  letter-spacing: 0.01em;
 }

@@ -23,6 +23,21 @@ const STATUS_BADGE = {
   },
 };
 
+const SYNTHETIC_SCENARIOS = [
+  { id: 'asli', label: 'Asli', tone: 'border-status-ok text-status-ok' },
+  { id: 'editan', label: 'Editan', tone: 'border-status-warn text-status-warn' },
+  {
+    id: 'duplikat',
+    label: 'Duplikat',
+    tone: 'border-status-danger text-status-danger',
+  },
+  {
+    id: 'kurang_bayar',
+    label: 'Kurang bayar',
+    tone: 'border-status-info text-status-info',
+  },
+];
+
 function splitRupiahParts(amount) {
   const formatted = formatRupiah(amount);
   if (formatted.length <= 3) {
@@ -41,6 +56,103 @@ function getCurrentTimeShort() {
   });
 }
 
+function getCurrentDateShort() {
+  return new Date().toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function renderSyntheticReceiptUrl(details) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 350;
+  const ctx = canvas.getContext('2d');
+
+  if (!ctx) {
+    return Promise.resolve('');
+  }
+
+  // Latar kertas nota
+  ctx.fillStyle = '#fafbf9';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Header hijau hutan
+  ctx.fillStyle = '#0e3a2f';
+  ctx.fillRect(0, 0, canvas.width, 54);
+  ctx.fillStyle = '#fafbf9';
+  ctx.font = 'bold 16px "Courier New", monospace';
+  ctx.fillText('BUKTI TRANSFER BANK (CONTOH)', 24, 33);
+
+  // Garis bingkai luar putus-putus
+  ctx.strokeStyle = '#0e3a2f';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+  ctx.setLineDash([]);
+
+  // Status & nominal besar
+  ctx.fillStyle = '#15803d';
+  ctx.font = 'bold 14px "Courier New", monospace';
+  ctx.fillText('TRANSFER BERHASIL', 24, 88);
+
+  ctx.fillStyle = '#12211c';
+  ctx.font = 'bold 34px "Courier New", monospace';
+  ctx.fillText(formatRupiah(details.readAmount), 24, 132);
+
+  // Garis pemisah putus-putus
+  ctx.strokeStyle = '#7c9389';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(24, 152);
+  ctx.lineTo(canvas.width - 24, 152);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Rincian baris transaksi
+  const rows = [
+    ['Waktu', `${details.dateLabel} · ${details.time}`],
+    ['Pengirim', details.sender],
+    ['Penerima', details.recipient],
+    ['Referensi', details.reference],
+    ['Catatan', `${details.orderId} · ${details.itemName}`],
+  ];
+
+  ctx.font = '13px "Courier New", monospace';
+  rows.forEach(([label, value], idx) => {
+    const y = 182 + idx * 28;
+    ctx.fillStyle = '#4b6158';
+    ctx.fillText(label, 24, y);
+    ctx.fillStyle = '#12211c';
+    ctx.fillText(String(value).slice(0, 30), 135, y);
+  });
+
+  // Watermark bawah agar tidak disalahgunakan
+  ctx.fillStyle = '#b45309';
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.fillText(
+    'DATA SINTETIS — HANYA UNTUK DEMO CEKBAYAR',
+    24,
+    canvas.height - 22
+  );
+
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          resolve(URL.createObjectURL(blob));
+        } else {
+          resolve(canvas.toDataURL('image/png'));
+        }
+      }, 'image/png');
+    } else {
+      resolve(canvas.toDataURL('image/png'));
+    }
+  });
+}
+
 function BuyerPayment({
   orders,
   selectedOrderId,
@@ -55,7 +167,7 @@ function BuyerPayment({
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState('');
   const [copiedField, setCopiedField] = useState('');
-  const [submittedNote, setSubmittedNote] = useState('');
+  const [submitResult, setSubmitResult] = useState(null);
 
   const activeOrder =
     orders.find((order) => order.id === selectedOrderId) ||
@@ -134,15 +246,23 @@ function BuyerPayment({
       return;
     }
 
+    const objectUrl = URL.createObjectURL(file);
     setError('');
-    setSubmittedNote('');
+    setSubmitResult(null);
     setSelectedFile({
       name: file.name,
       sizeLabel: `${(file.size / 1024).toFixed(0)} KB`,
       isSimulated: false,
-      objectUrl: URL.createObjectURL(file),
+      simulatorScenario: null,
+      simulatorLabel: '',
+      readAmount: totalAmount,
+      sender: activeOrder.buyerName.toUpperCase(),
+      reference: `TRX${activeOrder.id.replace(/\D/g, '') || '000'}${Math.floor(
+        10 + Math.random() * 89
+      )}`,
+      objectUrl,
     });
-    setPreviewUrl(URL.createObjectURL(file));
+    setPreviewUrl(objectUrl);
   };
 
   const handleFileChange = (event) => {
@@ -158,40 +278,91 @@ function BuyerPayment({
     applyFile(file);
   };
 
-  const handleUseSimulatedProof = () => {
-    setError('');
-    setSubmittedNote('');
-    setSelectedFile({
-      name: `bukti_${activeOrder.id.toLowerCase()}.png`,
-      sizeLabel: 'Contoh simulasi',
-      isSimulated: true,
-      objectUrl: null,
+  const handleGenerateSynthetic = async (scenario) => {
+    const numericId = activeOrder.id.replace(/\D/g, '') || '000';
+    const randSuffix = Math.floor(10 + Math.random() * 89);
+    const time = getCurrentTimeShort();
+    const dateLabel = getCurrentDateShort();
+    const sender = activeOrder.buyerName.toUpperCase();
+
+    let readAmount = totalAmount;
+    let reference = `TRX${numericId}${randSuffix}`;
+    let fileSuffix = '01';
+    let scenarioTitle = 'Asli';
+
+    if (scenario === 'editan') {
+      fileSuffix = '02';
+      scenarioTitle = 'Editan';
+    } else if (scenario === 'duplikat') {
+      reference = activeOrder.id === 'A101' ? 'TRX48244' : 'TRX48190';
+      fileSuffix = '03';
+      scenarioTitle = 'Duplikat';
+    } else if (scenario === 'kurang_bayar') {
+      const shortfall =
+        totalAmount > 20000
+          ? 10000
+          : Math.max(1000, Math.floor(totalAmount * 0.2));
+      readAmount = Math.max(1000, totalAmount - shortfall);
+      fileSuffix = '04';
+      scenarioTitle = 'Kurang bayar';
+    }
+
+    // Nama berkas realistis (tidak mencantumkan label skenario ke input tool)
+    const fileName = `bukti_${activeOrder.id.toLowerCase()}_${fileSuffix}.png`;
+    const objectUrl = await renderSyntheticReceiptUrl({
+      readAmount,
+      dateLabel,
+      time,
+      sender,
+      recipient: `${storeName} (${bankName})`,
+      reference,
+      orderId: activeOrder.id,
+      itemName: activeOrder.itemName,
     });
-    setPreviewUrl('');
+
+    setError('');
+    setSubmitResult(null);
+    setSelectedFile({
+      name: fileName,
+      sizeLabel: `Bukti sintetis · ${scenarioTitle}`,
+      isSimulated: true,
+      simulatorScenario: scenario,
+      simulatorLabel: scenarioTitle,
+      readAmount,
+      sender,
+      reference,
+      time,
+      objectUrl,
+    });
+    setPreviewUrl(objectUrl);
   };
 
   const handleSubmit = (event) => {
     event.preventDefault();
 
     if (!selectedFile) {
-      setError('Pilih tangkapan layar bukti transfer terlebih dahulu.');
+      setError('Pilih gambar atau buat bukti sintetis terlebih dahulu.');
       return;
     }
 
     const numericId = activeOrder.id.replace(/\D/g, '') || '000';
     const randSuffix = Math.floor(10 + Math.random() * 89);
 
-    onSubmitProof(activeOrder.id, {
-      time: getCurrentTimeShort(),
-      readAmount: totalAmount,
-      sender: activeOrder.buyerName.toUpperCase(),
-      reference: `TRX${numericId}${randSuffix}`,
+    const outcome = onSubmitProof(activeOrder.id, {
+      time: selectedFile.time || getCurrentTimeShort(),
+      readAmount: selectedFile.readAmount ?? totalAmount,
+      sender: selectedFile.sender || activeOrder.buyerName.toUpperCase(),
+      reference: selectedFile.reference || `TRX${numericId}${randSuffix}`,
       fileName: selectedFile.name,
       imageUrl: selectedFile.objectUrl,
+      simulatorScenario: selectedFile.simulatorScenario || null,
     });
 
-    setSubmittedNote(
-      `Bukti untuk pesanan ${activeOrder.id} diterima dan masuk Antrean persetujuan pemilik toko (simulasi).`
+    setSubmitResult(
+      outcome || {
+        autoApproved: false,
+        message: `Bukti untuk pesanan ${activeOrder.id} diterima dan masuk Antrean persetujuan (simulasi).`,
+      }
     );
     resetSelection();
   };
@@ -230,7 +401,7 @@ function BuyerPayment({
 
   return (
     <div className="bg-sage text-ink min-h-screen">
-      {/* Bar navigasi demo (memudahkan perpindahan saat presentasi) */}
+      {/* Bar navigasi demo */}
       <div className="border-rule-dashed bg-paper-muted border-b border-dashed px-4 py-2.5">
         <div className="mx-auto flex max-w-[760px] flex-wrap items-center justify-between gap-3 text-xs">
           <button
@@ -251,7 +422,7 @@ function BuyerPayment({
                 onChange={(e) => {
                   onSelectOrder(e.target.value);
                   resetSelection();
-                  setSubmittedNote('');
+                  setSubmitResult(null);
                 }}
                 className="border-ink bg-paper text-ink focus:border-forest max-w-[190px] border px-2.5 py-1 text-xs font-semibold focus:outline-none"
               >
@@ -320,7 +491,9 @@ function BuyerPayment({
                   onClick={() => handleCopy('amount', totalAmount)}
                   className="border-ink bg-paper text-ink hover:bg-paper-muted mt-2 border px-2.5 py-1 text-[11px] font-semibold transition-colors"
                 >
-                  {copiedField === 'amount' ? 'Nominal tersalin' : 'Salin nominal'}
+                  {copiedField === 'amount'
+                    ? 'Nominal tersalin'
+                    : 'Salin nominal'}
                 </button>
               </div>
 
@@ -356,14 +529,20 @@ function BuyerPayment({
           </p>
         </section>
 
-        {/* Pemberitahuan sukses unggah */}
-        {submittedNote && (
-          <div className="border-status-ok mt-4 border-[1.5px] border-dashed bg-[#f0fdf4] px-4 py-3 text-xs leading-relaxed text-[#166534]">
-            {submittedNote}
+        {/* Pemberitahuan hasil kirim */}
+        {submitResult && (
+          <div
+            className={`mt-4 border-[1.5px] border-dashed px-4 py-3 text-xs leading-relaxed ${
+              submitResult.autoApproved
+                ? 'border-status-ok bg-[#f0fdf4] text-[#166534]'
+                : 'border-status-warn bg-[#fef9ec] text-[#92400e]'
+            }`}
+          >
+            {submitResult.message}
           </div>
         )}
 
-        {/* Form unggah bukti transfer */}
+        {/* Form unggah bukti transfer + Pembuat bukti sintetis */}
         {canUpload && (
           <form onSubmit={handleSubmit} className="mt-4">
             {activeOrder.status === 'ditolak' && (
@@ -408,7 +587,7 @@ function BuyerPayment({
                     <img
                       src={previewUrl}
                       alt="Pratinjau bukti transfer"
-                      className="border-ink mx-auto mb-3 max-h-44 border object-contain"
+                      className="border-ink mx-auto mb-3 max-h-56 border object-contain"
                     />
                   )}
                   <p className="text-ink text-[13px] font-bold break-all">
@@ -450,18 +629,35 @@ function BuyerPayment({
                   >
                     Pilih gambar
                   </button>
-
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      onClick={handleUseSimulatedProof}
-                      className="text-ink-muted hover:text-forest text-[11px] underline underline-offset-4"
-                    >
-                      Pakai contoh bukti (simulasi)
-                    </button>
-                  </div>
                 </div>
               )}
+
+              {/* Pembuat bukti sintetis untuk demo & juri */}
+              <div className="border-rule-dashed mt-5 border-t border-dashed pt-4">
+                <p className="text-ink-muted text-[11px] font-semibold">
+                  Pembuat bukti sintetis (demo & juri)
+                </p>
+                <div className="mt-2.5 flex flex-wrap justify-center gap-2">
+                  {SYNTHETIC_SCENARIOS.map((item) => {
+                    const isActive =
+                      selectedFile?.simulatorScenario === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleGenerateSynthetic(item.id)}
+                        className={`border-[1.5px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          isActive
+                            ? 'border-forest bg-forest text-paper'
+                            : `bg-paper hover:bg-sage ${item.tone}`
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {error && (
